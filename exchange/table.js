@@ -3,10 +3,12 @@ import { report } from '../review/report.js';
 
 const format = 'circuitfolio-connections/v1';
 
-export function makeTable(draft, revision) {
-  const { signals, issues } = report(draft);
+export function makeTable(draft, revision, scenarioId) {
+  const { signals, issues, scenario } = report(draft, scenarioId);
   return {
-    format, document: { id: draft.id, title: draft.title, revision },
+    format,
+    document: { id: draft.id, title: draft.title, revision },
+    scenario: scenarioId ? { id: scenarioId, title: scenario } : null,
     pages: draft.pages.map(({ id, title }) => ({ id, title })),
     signals, issues,
   };
@@ -20,6 +22,10 @@ function text(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function object(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function unique(items) {
   return new Set(items).size === items.length;
 }
@@ -28,6 +34,8 @@ export function readTable(table) {
   expect(table?.format === format && text(table.document?.id) && text(table.document?.title)
     && Number.isSafeInteger(table.document.revision) && table.document.revision >= 0
     && Array.isArray(table.pages) && Array.isArray(table.signals) && Array.isArray(table.issues), '格式或版本无效');
+  expect(table.scenario === null || table.scenario === undefined
+    || (object(table.scenario) && text(table.scenario.id) && text(table.scenario.title)), '情景记录无效');
   expect(table.pages.length > 0 && table.pages.every(page => text(page?.id) && text(page.title)),
     '缺少图页编号或标题');
   const pages = new Set(table.pages.map(page => page.id));
@@ -79,6 +87,10 @@ function issueSignature(issue) {
 export function compareTables(imported, current) {
   const previous = readTable(imported);
   expect(previous.document.id === current.document.id, '图稿编号与当前工作稿不同');
+  const beforeScenario = previous.scenario?.id ?? null;
+  const afterScenario = current.scenario?.id ?? null;
+  expect(beforeScenario === afterScenario,
+    '连接表属于另一情景（' + (previous.scenario?.title ?? '全图') + '），请切换到对应情景后再回读');
   const before = new Map(previous.signals.map(signal => [signalSignature(signal), signal]));
   const after = new Map(current.signals.map(signal => [signalSignature(signal), signal]));
   const removed = [...before].filter(([key]) => !after.has(key)).map(([, signal]) => signal);

@@ -25,6 +25,23 @@ export function edit(draft, action) {
     case 'remove-alias':
       next.aliases = next.aliases.filter(alias => alias.id !== action.id);
       break;
+    case 'rename-scenario': {
+      const scenarios = next.scenarios ?? [];
+      const target = scenarios.find(item => item.id === action.id);
+      if (!target) throw new Error('情景不存在');
+      target.title = action.title;
+      break;
+    }
+    case 'set-wire-scenario': {
+      const page = pageFor(next, action.page);
+      const wire = page.wires.find(item => item.id === action.id);
+      if (!wire) throw new Error('导线不存在');
+      const allowed = new Set((next.scenarios ?? []).map(item => item.id));
+      if (action.scenario !== null && !allowed.has(action.scenario)) throw new Error('情景不存在');
+      if (action.scenario === null) delete wire.scenario;
+      else wire.scenario = action.scenario;
+      break;
+    }
     default:
       editPage(next, pageFor(next, action.page), action);
   }
@@ -60,8 +77,9 @@ function editPage(draft, page, action) {
       const node = nodeFor(page, action.id);
       if (node.kind !== 'symbol') throw new Error('只有符号有变体');
       const impact = variantImpact(page, node, action.variant);
-      if (impact.detached.length && !action.detach) {
-        throw new Error('换版会拆除导线：' + impact.detached.join('、'));
+      const visible = variantImpact(page, node, action.variant, action.scenarioId).detached;
+      if (visible.length && !action.detach) {
+        throw new Error('换版会拆除导线：' + visible.join('、'));
       }
       node.variant = action.variant;
       page.wires = page.wires.filter(wire => !impact.detached.includes(wire.id));

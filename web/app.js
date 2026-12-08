@@ -16,6 +16,8 @@ let dirty = false;
 let saving = false;
 let loading = false;
 let generation = 0;
+let scenarioId;
+let wireScope = '';
 
 function html(tag, label) {
   const node = document.createElement(tag);
@@ -111,7 +113,9 @@ function selectTerminal(node, pin) {
   } else {
     const previous = pending;
     pending = undefined;
-    if (!apply({ type: 'connect', page: pageId, wire: { id: freshId(), a: previous.end, b: end } })) {
+    const wire = { id: freshId(), a: previous.end, b: end };
+    if (wireScope) wire.scenario = wireScope;
+    if (!apply({ type: 'connect', page: pageId, wire })) {
       pending = previous;
     }
   }
@@ -123,6 +127,7 @@ function renderBoard() {
   const signal = checked?.signals.find(row => row.id === activeSignal);
   drawBoard(surface, currentPage(), {
     selected, pending: pending?.key, active: new Set(signal?.members.map(member => member.key)),
+    scenarioId,
     onNode: id => {
       selected = id;
       renderBoard();
@@ -186,12 +191,13 @@ function renderInspector() {
     const switchButton = button('应用变体', () => {
       const previous = pending;
       pending = undefined;
-      if (!apply({ type: 'switch-variant', page: pageId, id: node.id, variant: variant.value, detach: detach.checked })) {
+      if (!apply({ type: 'switch-variant', page: pageId, id: node.id, variant: variant.value,
+        detach: detach.checked, scenarioId })) {
         pending = previous;
       }
     });
     function compare() {
-      const delta = variantImpact(page, node, variant.value);
+      const delta = variantImpact(page, node, variant.value, scenarioId);
       const describe = values => values.length ? values.join('、') : '无';
       impact.textContent = '保留 ' + describe(delta.retained) + ' · 新增 ' + describe(delta.added)
         + ' · 移除 ' + describe(delta.removed) + ' · 拆线 ' + describe(delta.detached);
@@ -212,10 +218,28 @@ function renderInspector() {
 
 function renderWires() {
   const page = currentPage();
+  const scenarios = draft.scenarios ?? [];
+  const scenarioTitle = id => scenarios.find(item => item.id === id)?.title ?? id;
   const label = end => page.nodes.find(node => node.id === end.node).label + '/' + end.pin;
   $('wire-count').textContent = '(' + page.wires.length + ')';
   $('wires').replaceChildren(...page.wires.map(wire => {
-    const row = item(label(wire.a) + ' ↔ ' + label(wire.b) + ' ');
+    const dormant = scenarioId !== undefined && wire.scenario !== undefined && wire.scenario !== scenarioId;
+    const scopeText = wire.scenario ? '情景 · ' + scenarioTitle(wire.scenario) : '共用';
+    const row = item('');
+    row.classList.toggle('wire-row-dormant', dormant);
+    row.append(html('span', label(wire.a) + ' ↔ ' + label(wire.b) + ' '));
+    const scope = html('span', '[' + scopeText + '] ');
+    scope.className = 'wire-scope';
+    row.append(scope);
+    if (scenarios.length) {
+      const choices = [['', '改为共用'], ...scenarios.map(item => [item.id, '改为 ' + item.title])]
+        .filter(([id]) => id !== (wire.scenario ?? ''));
+      for (const [id, name] of choices) {
+        row.append(button(name, () => apply({
+          type: 'set-wire-scenario', page: pageId, id: wire.id, scenario: id || null,
+        })), ' ');
+      }
+    }
     row.append(button('拆线 ' + wire.id, () => apply({ type: 'remove-wire', page: pageId, id: wire.id })));
     return row;
   }));
@@ -266,9 +290,70 @@ function renderReview() {
   renderMembers();
 }
 
+function renderScenarioBar() {
+  const bar = $('scenario-bar');
+  const scenarios = draft.scenarios ?? [];
+  if (!scenarios.length) {
+    bar.hidden = true;
+    bar.replaceChildren();
+    return;
+  }
+  if (!scenarios.some(item => item.id === scenarioId)) scenarioId = scenarios[0].id;
+  if (wireScope && !scenarios.some(item => item.id === wireScope)) wireScope = '';
+  bar.hidden = false;
+  bar.replaceChildren();
+  bar.append(html('strong', '校对情景：'));
+  const options = html('span');
+  options.className = 'scope-options';
+  for (const item of scenarios) {
+    const choice = button(item.title, () => switchScenario(item.id));
+    choice.setAttribute('aria-pressed', String(item.id === scenarioId));
+    options.append(choice);
+  }
+  bar.append(options);
+  const current = scenarios.find(item => item.id === scenarioId);
+  const currentLabel = html('span', '当前校对：' + current.title);
+  currentLabel.className = 'scope-current';
+  bar.append(currentLabel);
+
+  const rename = html('form');
+  const renameInput = input('text', current.title, '情景名称');
+  renameInput.required = true;
+  renameInput.maxLength = 100;
+  rename.append(renameInput, html('button', '改名情景'));
+  rename.addEventListener('submit', event => {
+    event.preventDefault();
+    apply({ type: 'rename-scenario', id: current.id, title: renameInput.value.trim() });
+  });
+  bar.append(rename);
+
+  const scopeForm = html('form');
+  const scopeLabel = html('label', '新画导线归属 ');
+  const select = html('select');
+  select.setAttribute('aria-label', '新画导线归属');
+  setOptions(select, [['', '共用（两情景都通）'], ...scenarios.map(item => [item.id, '仅 ' + item.title])], wireScope);
+  select.addEventListener('change', () => { wireScope = select.value; renderScenarioBar(); });
+  scopeLabel.append(select);
+  scopeForm.append(scopeLabel);
+  bar.append(scopeForm);
+}
+
+function switchScenario(id) {
+  if (id === scenarioId) return;
+  scenarioId = id;
+  activeSignal = undefined;
+  checked = null;
+  pending = undefined;
+  updateDownloadLink();
+  $('readback').replaceChildren();
+  render();
+  void review();
+}
+
 function render() {
   controls();
   setOptions($('pages'), draft.pages.map(page => [page.id, page.title]), pageId);
+  renderScenarioBar();
   renderReview();
   renderBoard();
   renderInspector();
@@ -279,7 +364,8 @@ function render() {
 async function review() {
   const request = ++generation;
   try {
-    const result = await api('/api/review', 'POST', draft);
+    const query = scenarioId ? '?scenario=' + encodeURIComponent(scenarioId) : '';
+    const result = await api('/api/review' + query, 'POST', draft);
     if (request !== generation) return;
     checked = result;
     renderReview();
@@ -299,11 +385,16 @@ async function open() {
     const state = await api('/api/draft');
     ({ draft, revision } = state);
     if (!draft.pages.some(page => page.id === pageId)) pageId = draft.pages[0].id;
+    const scenarios = draft.scenarios ?? [];
+    if (!scenarios.some(item => item.id === scenarioId)) scenarioId = scenarios[0]?.id;
+    if (wireScope && !scenarios.some(item => item.id === wireScope)) wireScope = '';
     selected = undefined;
     pending = undefined;
     checked = null;
+    activeSignal = undefined;
     dirty = false;
     $('readback').replaceChildren();
+    updateDownloadLink();
     note('已打开 R' + revision);
     render();
     await review();
@@ -313,6 +404,11 @@ async function open() {
     loading = false;
     if (draft) controls();
   }
+}
+
+function updateDownloadLink() {
+  const link = $('download');
+  link.href = '/api/connections' + (scenarioId ? '?scenario=' + encodeURIComponent(scenarioId) : '');
 }
 
 $('reload').addEventListener('click', () => {
@@ -402,9 +498,11 @@ $('table-file').addEventListener('change', async event => {
   target.textContent = '正在回读…';
   try {
     if (file.size > 16 * 1024 * 1024) throw new Error('文件过大');
-    const result = await api('/api/readback', 'POST', JSON.parse(await file.text()));
+    const query = scenarioId ? '?scenario=' + encodeURIComponent(scenarioId) : '';
+    const result = await api('/api/readback' + query, 'POST', JSON.parse(await file.text()));
     target.replaceChildren(html('p', '文件 R' + result.importedRevision + ' 对已保存 R'
-      + result.currentRevision + (result.matches ? ' · 信号与问题相符' : ' · 有差异')));
+      + result.currentRevision + (result.matches ? ' · 信号与问题相符' : ' · 有差异')
+      + (scenarioId ? '（情景：' + (draft.scenarios?.find(item => item.id === scenarioId)?.title ?? scenarioId) + '）' : '')));
     const groups = [
       ['新增信号', result.added], ['移除信号', result.removed],
       ['改名或成员说明变化', result.changed.map(change => change.after)],

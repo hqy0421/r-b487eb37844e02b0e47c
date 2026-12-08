@@ -21,13 +21,17 @@ function partitions(keys) {
   return { root, join };
 }
 
-export function compile(draft) {
-  const { endpoints, nodes } = indexDraft(draft);
+export function compile(draft, scenarioId) {
+  const { endpoints, nodes, scenarios } = indexDraft(draft);
+  if (scenarioId !== undefined) {
+    if (!scenarios.some(item => item.id === scenarioId)) throw new Error('校对情景不存在');
+  }
   const { root, join } = partitions([...endpoints.keys()]);
   const portGroups = new Map();
   const aliasMismatches = [];
   for (const page of draft.pages) {
     for (const wire of page.wires) {
+      if (scenarioId !== undefined && wire.scenario !== undefined && wire.scenario !== scenarioId) continue;
       join(keyOf(page.id, wire.a.node, wire.a.pin), keyOf(page.id, wire.b.node, wire.b.pin));
     }
   }

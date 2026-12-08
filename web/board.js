@@ -49,10 +49,17 @@ function shape(node) {
 export function drawBoard(svg, page, options) {
   const layer = [...background()];
   const nodes = new Map(page.nodes.map(node => [node.id, node]));
+  const activeScenario = options.scenarioId;
   for (const wire of page.wires) {
     const a = pointOf(nodes.get(wire.a.node), wire.a.pin);
     const b = pointOf(nodes.get(wire.b.node), wire.b.pin);
-    layer.push(element('line', { class: 'wire', x1: a.x, y1: a.y, x2: b.x, y2: b.y }));
+    const dormant = activeScenario !== undefined && wire.scenario !== undefined && wire.scenario !== activeScenario;
+    const classes = dormant ? 'wire wire-dormant' : 'wire';
+    const line = element('line', { class: classes, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    line.append(element('title', {}, dormant
+      ? '本情景未启用的专用导线（' + wire.scenario + '）'
+      : wire.scenario ? '情景专用导线（' + wire.scenario + '）' : '共用导线'));
+    layer.push(line);
   }
   for (const node of page.nodes) {
     const group = element('g', {

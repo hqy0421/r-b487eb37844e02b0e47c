@@ -5,8 +5,11 @@ function diagnostic(code, subject, members, message) {
   return { code, subject, members, message };
 }
 
-export function report(draft) {
-  const { groups, portGroups, aliasMismatches } = compile(draft);
+export function report(draft, scenarioId) {
+  const { groups, portGroups, aliasMismatches } = compile(draft, scenarioId);
+  const scenario = scenarioId
+    ? draft.scenarios?.find(item => item.id === scenarioId)?.title ?? scenarioId
+    : null;
   const issues = [];
   const signals = groups.map(members => {
     const anchor = members[0].key;
@@ -37,5 +40,5 @@ export function report(draft) {
       '总线别名宽度不同：' + widths.join(' ↔ ')));
   }
   issues.sort((a, b) => (a.code + '/' + a.subject).localeCompare(b.code + '/' + b.subject, 'en'));
-  return { signals, issues };
+  return { scenarioId: scenarioId ?? null, scenario, signals, issues };
 }

@@ -69,16 +69,19 @@ export function app(filename = resolve(process.env.CIRCUITFOLIO_DATA || '.circui
         const { draft, revision } = await body(request);
         json(response, 200, store.save(draft, revision));
       } else if (method === 'POST' && path === '/api/review') {
-        json(response, 200, report(await body(request)));
+        json(response, 200, report(await body(request), url.searchParams.get('scenario') ?? undefined));
       } else if (method === 'GET' && path === '/api/connections') {
         const { draft, revision } = store.load();
-        json(response, 200, makeTable(draft, revision), {
-          'content-disposition': 'attachment; filename="circuitfolio-r' + revision + '.json"',
+        const scenarioId = url.searchParams.get('scenario') ?? undefined;
+        json(response, 200, makeTable(draft, revision, scenarioId), {
+          'content-disposition': 'attachment; filename="circuitfolio-r' + revision
+            + (scenarioId ? '-' + scenarioId : '') + '.json"',
         });
       } else if (method === 'POST' && path === '/api/readback') {
         const table = await body(request);
         const { draft, revision } = store.load();
-        json(response, 200, compareTables(table, makeTable(draft, revision)));
+        const scenarioId = url.searchParams.get('scenario') ?? undefined;
+        json(response, 200, compareTables(table, makeTable(draft, revision, scenarioId)));
       } else {
         json(response, 404, { error: '入口不存在' });
       }

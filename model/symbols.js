@@ -46,15 +46,18 @@ export function terminals(node) {
   return [{ id: 'tap', role: node.kind, dx: 0, dy: 0 }];
 }
 
-export function variantImpact(page, node, target) {
+export function variantImpact(page, node, target, scenarioId) {
   const current = terminals(node);
   const next = variant(node.family, target)?.pins;
   if (!next) throw new Error('符号变体不存在');
   const removed = current.filter(pin => !next.some(candidate => candidate.id === pin.id));
   const added = next.filter(pin => !current.some(candidate => candidate.id === pin.id));
   const retained = current.filter(pin => !removed.includes(pin));
-  const detached = page.wires.filter(wire => [wire.a, wire.b].some(end =>
-    end.node === node.id && removed.some(pin => end.pin === pin.id)));
+  const detached = page.wires.filter(wire => {
+    if (scenarioId !== undefined && wire.scenario !== undefined && wire.scenario !== scenarioId) return false;
+    return [wire.a, wire.b].some(end =>
+      end.node === node.id && removed.some(pin => end.pin === pin.id));
+  });
   return {
     added: added.map(pin => pin.id),
     removed: removed.map(pin => pin.id),

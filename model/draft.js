@@ -57,6 +57,9 @@ function validNode(node) {
 export function indexDraft(draft) {
   requireThat(object(draft) && draft.schema === 1 && typeof draft.id === 'string'
     && identifier.test(draft.id) && caption(draft.title), '工作稿格式无效');
+  const scenarios = draft.scenarios === undefined ? [] : rows(draft.scenarios, 2, '情景');
+  requireThat(scenarios.every(item => caption(item.title)), '情景名称无效');
+  const scenarioIds = new Set(scenarios.map(item => item.id));
   const pages = rows(draft.pages, 40, '图页');
   requireThat(pages.length > 0, '工作稿至少需要一页');
   const endpoints = new Map();
@@ -74,8 +77,10 @@ export function indexDraft(draft) {
         });
       }
     }
-    const wirePairs = new Set();
+    const wirePairs = new Map();
     for (const wire of rows(page.wires, 1000, '导线')) {
+      requireThat(wire.scenario === undefined || scenarioIds.has(wire.scenario),
+        '导线引用了未知情景：' + wire.id);
       const keys = [wire.a, wire.b].map(end => {
         requireThat(object(end) && typeof end.node === 'string' && typeof end.pin === 'string',
           '导线端点无效：' + wire.id);
@@ -86,8 +91,12 @@ export function indexDraft(draft) {
         return key;
       });
       const pair = keys.sort().join('|');
-      requireThat(keys[0] !== keys[1] && !wirePairs.has(pair), '导线自连或重复：' + wire.id);
-      wirePairs.add(pair);
+      requireThat(keys[0] !== keys[1], '导线自连：' + wire.id);
+      const scope = wire.scenario ?? '';
+      requireThat(!(wirePairs.get(pair) ?? []).includes(scope), '导线重复：' + wire.id);
+      const scopes = wirePairs.get(pair) ?? [];
+      scopes.push(scope);
+      wirePairs.set(pair, scopes);
     }
   }
   requireThat(endpoints.size <= 8192, '工作稿的端点数不能超过 8192');
@@ -104,7 +113,7 @@ export function indexDraft(draft) {
     requireThat(sides[0] !== sides[1] && !aliasPairs.has(pair), '别名自连或重复：' + alias.id);
     aliasPairs.add(pair);
   }
-  return { endpoints, nodes };
+  return { endpoints, nodes, scenarios };
 }
 
 export function pointOf(node, pinId) {

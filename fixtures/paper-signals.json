@@ -2,6 +2,16 @@
   "schema": 1,
   "id": "paper-signals",
   "title": "纸上信号 · 两页练习",
+  "scenarios": [
+    {
+      "id": "s1",
+      "title": "双路讲台接法"
+    },
+    {
+      "id": "s2",
+      "title": "单路合并接法"
+    }
+  ],
   "pages": [
     {
       "id": "send",
@@ -130,6 +140,30 @@
           },
           "b": {
             "node": "J2",
+            "pin": "tap"
+          }
+        },
+        {
+          "id": "c1",
+          "scenario": "s1",
+          "a": {
+            "node": "S1",
+            "pin": "ref"
+          },
+          "b": {
+            "node": "J2",
+            "pin": "tap"
+          }
+        },
+        {
+          "id": "c2",
+          "scenario": "s2",
+          "a": {
+            "node": "S1",
+            "pin": "ref"
+          },
+          "b": {
+            "node": "J1",
             "pin": "tap"
           }
         }
